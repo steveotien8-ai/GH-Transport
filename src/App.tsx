@@ -112,6 +112,7 @@ function App() {
             <button onClick={() => navigate('enquiry')}>For customers</button>
             <button onClick={() => navigate('drivers')}>For drivers</button>
             <button onClick={() => navigate('tracking')}>Track a job</button>
+            <button onClick={() => { setMenuOpen(false); document.getElementById('contact')?.scrollIntoView() }}>Contact us</button>
             {session.user ? <><button onClick={() => navigate(session.user?.role === 'admin' ? 'admin' : 'driver')}>Dashboard</button><button onClick={logout}>Sign out</button></> :
               <button onClick={() => navigate('login')}>Sign in</button>}
             <button className="nav-cta" onClick={() => navigate('enquiry')}>Request transport <span aria-hidden="true">↗</span></button>
@@ -139,7 +140,7 @@ function App() {
         {page === 'admin' && session.user?.role === 'admin' && <Admin run={run} setNotice={setNotice} openInvoice={value => { setInvoiceView(value); navigate('invoice') }} />}
         {page === 'invoice' && session.user?.role === 'admin' && invoiceView && <InvoicePage value={invoiceView} back={() => navigate('admin')} />}
       </main>
-      <footer><div className="shell footer"><div><strong>GH Transport<span className="brand-dot">.</span></strong><p>Better connections for the road ahead.</p></div><div className="footer-links"><button onClick={() => navigate('enquiry')}>Request transport</button><button onClick={() => navigate('drivers')}>For drivers</button><button onClick={() => navigate('tracking')}>Track a job</button><a href="/privacy" onClick={e => { e.preventDefault(); navigate('privacy') }}>Privacy and cookies</a><a href="/terms" onClick={e => { e.preventDefault(); navigate('terms') }}>Terms</a></div><span className="footer-note">Connecting people and transport across the UK.</span></div></footer>
+      <footer><div className="shell footer"><div><strong>GH Transport<span className="brand-dot">.</span></strong><p>Better connections for the road ahead.</p><p>Connecting people and transport across the UK.</p></div><div className="footer-links"><button onClick={() => navigate('enquiry')}>Request transport</button><button onClick={() => navigate('drivers')}>For drivers</button><button onClick={() => navigate('tracking')}>Track a job</button><a href="/privacy" onClick={e => { e.preventDefault(); navigate('privacy') }}>Privacy and cookies</a><a href="/terms" onClick={e => { e.preventDefault(); navigate('terms') }}>Terms</a></div><div id="contact" className="footer-contact"><strong>Contact us</strong><a href="mailto:info@ghtransport.net">info@ghtransport.net</a><a href="tel:+447491977810">+44 7491 977810</a></div></div></footer>
       {cookieNotice !== 'acknowledged' && <aside className="cookie-notice" aria-label="Cookie notice">
         <div><strong>Cookies and your privacy</strong><p>We use only essential storage for secure sessions and to remember this notice. We do not use optional analytics or advertising cookies. <a href="/privacy" onClick={e => { e.preventDefault(); navigate('privacy') }}>Privacy and cookie details</a></p>{cookieNotice === 'unavailable' && <p role="status">Your browser could not save this choice, so this notice may reappear.</p>}</div>
         <button className="button" onClick={acknowledgeCookies}>OK</button>

@@ -117,9 +117,13 @@ textarea { resize: vertical; }
 footer { background: #0c282d; color: #fff; }
 .footer { min-height: 200px; display: flex; align-items: center; justify-content: space-between; gap: 35px; padding-block: 42px; }
 .footer strong { font-size: 21px; letter-spacing: -.04em; }
-.footer p, .footer-note { margin: 8px 0 0; color: #aabfba; font-size: 12px; }
+.footer p { margin: 8px 0 0; color: #aabfba; font-size: 12px; }
 .footer-links { display: flex; gap: 24px; flex-wrap: wrap; }
 .footer-links button, .footer-links a { color: #d5e0dc; }
+.footer-contact { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; flex-shrink: 0; }
+.footer-contact strong { font-size: 15px; letter-spacing: 0; }
+.footer-contact a { color: #d5e0dc; font-size: 13px; text-decoration: none; }
+.footer-contact a:hover { color: #e9c47e; text-decoration: underline; }
 .legal-page h2 { margin-top: 40px; font-size: 27px; }
 .legal-page a, .cookie-notice a { color: #245c55; text-decoration: underline; }
 .cookie-notice { position: fixed; z-index: 15; inset: auto 24px 24px; display: flex; align-items: center; justify-content: space-between; gap: 24px; max-width: 1000px; margin-inline: auto; padding: 22px 24px; border: 1px solid #cbd9cf; border-radius: 5px; background: #fff; box-shadow: 0 12px 40px rgba(9, 36, 36, .2); }
@@ -141,7 +145,7 @@ footer { background: #0c282d; color: #fff; }
   .home-card { padding: 24px; }
   .journey-copy { padding: 64px 40px; }
 }
-@media (max-width: 900px) {
+@media (max-width: 1050px) {
   .nav { position: relative; }
   .nav-toggle { display: inline-flex; align-items: center; gap: 12px; border: 0; background: none; color: #16363a; font-size: 13px; font-weight: 750; }
   .nav-toggle span { font-size: 21px; line-height: 1; }
