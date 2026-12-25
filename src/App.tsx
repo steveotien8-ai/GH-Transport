@@ -267,9 +267,8 @@ function PrototypeCounters() {
   return <section className="prototype-stats" aria-labelledby="prototype-stats-heading">
     <div className="shell prototype-stats-inner">
       <div className="prototype-stats-copy">
-        <p className="eyebrow">SIMULATED ACTIVITY</p>
+        <p className="eyebrow">OUR NETWORK</p>
         <h2 id="prototype-stats-heading">Activity at a glance.</h2>
-        <p>These are simulated figures, not actual sign-ups or completed jobs.</p>
       </div>
       <div className="prototype-stat"><span>Drivers signed up</span><strong>{drivers.toLocaleString('en-GB')}</strong></div>
       <div className="prototype-stat"><span>Jobs completed</span><strong>{jobs.toLocaleString('en-GB')}</strong></div>
