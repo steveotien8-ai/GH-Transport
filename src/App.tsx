@@ -229,13 +229,35 @@ function Contact({ navigate }: { navigate: (page: string) => void }) {
 }
 
 function Home({ navigate }: { navigate: (page: string) => void }) {
+  const [slide, setSlide] = useState(0)
+  const [playing, setPlaying] = useState(() => !window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+  useEffect(() => {
+    const preference = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const onChange = (event: MediaQueryListEvent) => { if (event.matches) setPlaying(false) }
+    preference.addEventListener('change', onChange)
+    return () => preference.removeEventListener('change', onChange)
+  }, [])
+  useEffect(() => {
+    if (!playing) return
+    const timer = window.setInterval(() => setSlide(current => (current + 1) % 3), 7000)
+    return () => window.clearInterval(timer)
+  }, [playing])
   return <><section className="hero">
+    <div className="hero-images" aria-hidden="true">
+      {['road', 'journey', 'highway'].map((image, index) => <div key={image} className={`hero-image hero-image-${image}${slide === index ? ' is-active' : ''}`} />)}
+    </div>
     <div className="shell hero-content">
       <p className="hero-kicker"><span aria-hidden="true" /> TRANSPORT THAT MOVES WITH YOU</p>
       <h1>Good transport.<br /><span>Better connections.</span></h1>
       <p className="hero-copy">From the first enquiry to the final delivery, we bring people and transport together with a more personal approach.</p>
       <div className="actions"><button className="button accent" onClick={() => navigate('enquiry')}>Request transport <span aria-hidden="true">↗</span></button><button className="button outline-light" onClick={() => navigate('drivers')}>Drive with us <span aria-hidden="true">↗</span></button></div>
-      <p className="hero-caption">FOR BUSINESSES, INDIVIDUALS AND DRIVERS <span aria-hidden="true"> / </span> UK TRANSPORT</p>
+      <div className="hero-bottom">
+        <p className="hero-caption">FOR BUSINESSES, INDIVIDUALS AND DRIVERS <span aria-hidden="true"> / </span> UK TRANSPORT</p>
+        <div className="hero-controls" role="group" aria-label="Background slideshow controls" onFocusCapture={event => { if (event.target.matches(':focus-visible')) setPlaying(false) }}>
+          {[0, 1, 2].map(index => <button key={index} className={`hero-slide-button${slide === index ? ' is-active' : ''}`} aria-label={`Show image ${index + 1} of 3`} aria-pressed={slide === index} onClick={() => { setSlide(index); setPlaying(false) }} />)}
+          <button className="hero-play-button" onClick={() => setPlaying(current => !current)}>{playing ? 'Pause' : 'Play'} <span className="sr-only">slideshow</span></button>
+        </div>
+      </div>
     </div>
   </section>
     <div className="service-strip"><div className="shell service-strip-inner"><span>THE GH TRANSPORT APPROACH</span><p><b>01</b> Personal service</p><p><b>02</b> Flexible opportunities</p><p><b>03</b> Clearer updates</p></div></div>

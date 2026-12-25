@@ -85,7 +85,7 @@ This is an initial implementation, not a fully hardened production service. Befo
 
 ## Image credits
 
-Homepage photographs: [Trucks on a Road](https://www.pexels.com/photo/trucks-on-a-road-19009379/) and [Freight Trucks on Road by Daniil Ustinov](https://www.pexels.com/photo/freight-trucks-on-road-8360517/), used under the [Pexels License](https://www.pexels.com/license/). These are illustrative stock photographs, not representations of GH Transport vehicles.
+Homepage photographs: [Trucks on a Road](https://www.pexels.com/photo/trucks-on-a-road-19009379/), [Freight Trucks on Road by Daniil Ustinov](https://www.pexels.com/photo/freight-trucks-on-road-8360517/), and [A Cargo Trucks Moving on the Road by Mike Bird](https://www.pexels.com/photo/a-cargo-trucks-moving-on-the-road-13520550/), used under the [Pexels License](https://www.pexels.com/license/). These are illustrative stock photographs, not representations of GH Transport vehicles.
 
 ## Checks
 
