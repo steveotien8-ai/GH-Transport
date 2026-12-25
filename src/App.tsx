@@ -112,8 +112,6 @@ function App() {
             <button onClick={() => navigate('enquiry')}>For customers</button>
             <button onClick={() => navigate('drivers')}>For drivers</button>
             <button onClick={() => navigate('tracking')}>Track a job</button>
-            <button onClick={() => navigate('about')}>About us</button>
-            <button onClick={() => navigate('contact')}>Contact us</button>
             {session.user ? <><button onClick={() => navigate(session.user?.role === 'admin' ? 'admin' : 'driver')}>Dashboard</button><button onClick={logout}>Sign out</button></> :
               <button onClick={() => navigate('login')}>Sign in</button>}
             <button className="nav-cta" onClick={() => navigate('enquiry')}>Request transport <span aria-hidden="true">↗</span></button>
