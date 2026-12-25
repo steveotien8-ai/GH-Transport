@@ -17,8 +17,12 @@ CREATE TABLE IF NOT EXISTS routes (
   name text PRIMARY KEY, base_pence integer NOT NULL CHECK (base_pence > 0), warning text NOT NULL DEFAULT ''
 );
 ALTER TABLE routes ADD COLUMN IF NOT EXISTS warning text NOT NULL DEFAULT '';
+ALTER TABLE routes ADD COLUMN IF NOT EXISTS min_base_pence integer;
 INSERT INTO settings (key, value)
   SELECT 'benchmark_labels_normalized', CASE WHEN EXISTS (SELECT 1 FROM routes) THEN 'false' ELSE 'true' END
+  ON CONFLICT DO NOTHING;
+INSERT INTO settings (key, value)
+  SELECT 'benchmark_ranges_ready', CASE WHEN EXISTS (SELECT 1 FROM routes) THEN 'false' ELSE 'true' END
   ON CONFLICT DO NOTHING;
 CREATE TABLE IF NOT EXISTS manual_routes (
   origin_key text NOT NULL, destination_key text NOT NULL,
@@ -74,6 +78,7 @@ ALTER TABLE jobs ADD COLUMN IF NOT EXISTS provider_id text REFERENCES businesses
 ALTER TABLE jobs ADD COLUMN IF NOT EXISTS payee_type text;
 ALTER TABLE jobs ADD COLUMN IF NOT EXISTS agreed_pay_pence integer;
 ALTER TABLE jobs ADD COLUMN IF NOT EXISTS payout_paid boolean NOT NULL DEFAULT false;
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS initial_estimate_min_pence integer;
 CREATE SEQUENCE IF NOT EXISTS invoice_number_seq START 1;
 CREATE TABLE IF NOT EXISTS invoices (
   id text PRIMARY KEY, job_id text NOT NULL UNIQUE REFERENCES jobs(id),

@@ -8,7 +8,7 @@ type Driver = { id: string; name: string; email: string; phone: string; has_truc
 type Job = {
   id: string; customer_name: string; customer_email: string; phone: string; pickup: string
   origin_area: string; destination: string; travel_date: string; goods: string; status: string
-  assigned_driver: string | null; job_fee: string | number; initial_estimate_pence: number | null
+  assigned_driver: string | null; job_fee: string | number; initial_estimate_pence: number | null; initial_estimate_min_pence: number | null
   quoted_pence: number | null; duration_minutes: number | null; revision: number
   trip_started_at: string | null; departure_source: string | null; tracking_email_status: string | null
   gps_lat: number | null; gps_lon: number | null; gps_updated_at: string | null
@@ -27,7 +27,8 @@ type Invoice = {
 type InvoiceView = { invoice: Invoice; job: Job; settings: InvoiceSettings }
 type Rule = { id: string; kind: string; target: string | null; start_date: string | null; end_date: string | null; percentage: string }
 type ManualRoute = { origin: string; destination: string; base_pence: number }
-type AdminData = { drivers: Driver[]; jobs: Job[]; rules: Rule[]; defaultFee: number; routes: { name: string; base_pence: number; warning: string }[]; manualRoutes: ManualRoute[]; businesses: Business[]; invoices: Invoice[]; invoiceSettings: InvoiceSettings; benchmarkNeedsImport: boolean }
+type AdminData = { drivers: Driver[]; jobs: Job[]; rules: Rule[]; defaultFee: number; routes: { name: string; base_pence: number; min_base_pence: number | null; warning: string }[]; manualRoutes: ManualRoute[]; businesses: Business[]; invoices: Invoice[]; invoiceSettings: InvoiceSettings; benchmarkNeedsImport: boolean }
+type Estimate = { estimatePence: number | null; estimateMinPence: number | null }
 type DriverJob = Pick<Job, 'id' | 'pickup' | 'destination' | 'travel_date' | 'goods' | 'status'> & { owed_pence: number | null; payout_paid: boolean | null }
 type Profile = { name: string; phone: string; has_truck: boolean; locations: string }
 type TrackingData = {
@@ -48,6 +49,7 @@ async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> 
   return data as T
 }
 const money = (pence: number | null) => pence === null ? 'Quote on review' : `£${(pence / 100).toFixed(2)}`
+const moneyRange = (min: number | null, max: number | null) => max === null ? 'Quote on review' : min === null || min === max ? money(max) : `${money(min)} – ${money(max)}`
 const message = (error: unknown) => error instanceof Error ? error.message : 'Something went wrong.'
 const preferredLocations = ['Aberdeen', 'Birmingham', 'Carlisle', 'Dundee', 'Edinburgh', 'Glasgow', 'Inverness', 'London', 'Manchester', 'Perth', 'Stirling']
 const statusNames: Record<string, string> = {
@@ -368,30 +370,34 @@ function Login({ run, onSuccess }: { run: (fn: () => Promise<void>) => void; onS
 
 function Enquiry({ session, run, setNotice }: { session: Session; run: (fn: () => Promise<void>) => void; setNotice: (text: string) => void }) {
   const [email, setEmail] = useState(''), [name, setName] = useState(''), [phone, setPhone] = useState(''), [pickup, setPickup] = useState('')
-  const [origin, setOrigin] = useState(''), [otherOrigin, setOtherOrigin] = useState(''), [destination, setDestination] = useState('')
-  const [travelDate, setTravelDate] = useState(''), [goods, setGoods] = useState(''), [estimate, setEstimate] = useState<number | null | undefined>(undefined)
-  const resetEstimate = () => setEstimate(undefined)
-  const actualOrigin = origin === 'Other' ? otherOrigin.trim() : origin
+  const [origin, setOrigin] = useState(''), [destination, setDestination] = useState(''), [routes, setRoutes] = useState<string[]>([])
+  const [travelDate, setTravelDate] = useState(''), [goods, setGoods] = useState(''), [estimate, setEstimate] = useState<Estimate | undefined>(undefined)
+  const estimateVersion = useRef(0)
+  const resetEstimate = () => { estimateVersion.current++; setEstimate(undefined) }
+  useEffect(() => {
+    if (!session.customerEmail) return
+    api<{ routes: string[] }>('/routes').then(result => setRoutes(result.routes)).catch(err => run(async () => { throw err }))
+  }, [session.customerEmail, run])
   return <section className="shell narrow section"><p className="eyebrow">Request transport</p><h1>Tell us about your journey.</h1><p>Share a few details and we’ll review your request. Businesses and individuals are welcome.</p>
-    <div className="info-box"><strong>A note on estimates</strong><p>Estimates use a matching manually set route price or a Glasgow benchmark, plus applicable fees. They exclude any VAT that may apply. They are indicative only, not a confirmed quote. Details, driver allocation and current costs may change the price.</p></div>
+    <div className="info-box"><strong>A note on estimates</strong><p>Estimates use a matching manual price or a historical Glasgow route range, plus applicable fees. Historical ranges may be used in either direction and exclude any VAT that may apply. They are indicative only, not a confirmed quote. We review unlisted routes and confirm the price.</p></div>
     {!session.customerEmail ? <form className="form-card" onSubmit={e => { e.preventDefault(); run(async () => { await api('/customer/send-link', 'POST', { email }); setNotice('Check your email for a verification link. It expires in 30 minutes.') }) }}>
       <h2>First, verify your email.</h2><p>We’ll send a link so you can return and submit your enquiry. Read our <a href="/privacy">privacy and cookie policy</a> and <a href="/terms">terms</a>.</p><label>Email address<input required type="email" value={email} onChange={e => setEmail(e.target.value)} /></label><button className="button">Send verification link</button>
     </form> : <form className="form-card" onSubmit={e => { e.preventDefault(); run(async () => {
-      const result = await api<{ id: string; estimatePence: number | null }>('/jobs', 'POST', { name, phone, pickup, origin: actualOrigin, destination, travelDate, goods })
-      setNotice(`Enquiry submitted. Reference: ${result.id}. ${result.estimatePence === null ? 'We will review your route and contact you.' : `Indicative estimate: ${money(result.estimatePence)}. We will contact you to confirm.`}`)
-      setName(''); setPhone(''); setPickup(''); setDestination(''); setTravelDate(''); setGoods(''); resetEstimate()
+      const result = await api<Estimate & { id: string }>('/jobs', 'POST', { name, phone, pickup, origin, destination, travelDate, goods })
+      setNotice(`Enquiry submitted. Reference: ${result.id}. ${result.estimatePence === null ? 'We will review your route and contact you.' : `Indicative estimate: ${moneyRange(result.estimateMinPence, result.estimatePence)}. We will contact you to confirm.`}`)
+      setName(''); setPhone(''); setPickup(''); setOrigin(''); setDestination(''); setTravelDate(''); setGoods(''); resetEstimate()
     }) }}>
       <p className="verified">✓ Verified: {session.customerEmail}</p>
       <label>Your name or business name<input required value={name} onChange={e => setName(e.target.value)} maxLength={120} /></label>
       <label>Contact phone<input required type="tel" value={phone} onChange={e => setPhone(e.target.value)} maxLength={40} /></label>
-      <label>Collection area <span className="hint">Choose Glasgow or enter another area.</span><select required value={origin} onChange={e => { setOrigin(e.target.value); resetEstimate() }}><option value="">Select a collection area</option><option>Glasgow</option><option>Other</option></select></label>
-      {origin === 'Other' && <label>Other collection area<input required maxLength={100} value={otherOrigin} onChange={e => { setOtherOrigin(e.target.value); resetEstimate() }} placeholder="e.g. London" /></label>}
+      <datalist id="route-suggestions"><option value="Glasgow" />{routes.map(route => <option key={route} value={route} />)}</datalist>
+      <label>Collection area <span className="hint">Choose a suggested route or enter another area for review.</span><input list="route-suggestions" required maxLength={200} value={origin} onChange={e => { setOrigin(e.target.value); resetEstimate() }} placeholder="e.g. Glasgow" /></label>
       <label>Full collection address<input required value={pickup} onChange={e => setPickup(e.target.value)} maxLength={250} /></label>
-      <label>Destination <span className="hint">Enter the destination town or route name. Estimates require an exact match; otherwise we’ll review it manually.</span><input required value={destination} onChange={e => { setDestination(e.target.value); resetEstimate() }} maxLength={200} /></label>
+      <label>Destination <span className="hint">Choose a suggested depot or enter another destination for review.</span><input list="route-suggestions" required value={destination} onChange={e => { setDestination(e.target.value); resetEstimate() }} maxLength={200} /></label>
       <label>Requested date<input required type="date" value={travelDate} onChange={e => { setTravelDate(e.target.value); resetEstimate() }} /></label>
       <label>What are you transporting? <span className="hint">Include quantities, dimensions, weight and any special requirements.</span><textarea required value={goods} onChange={e => setGoods(e.target.value)} maxLength={2000} rows={4} /></label>
-      <button className="button secondary" type="button" disabled={!actualOrigin || !destination.trim() || !travelDate} onClick={() => run(async () => { const result = await api<{ estimatePence: number | null }>('/estimate', 'POST', { origin: actualOrigin, destination, travelDate }); setEstimate(result.estimatePence) })}>Get indicative estimate</button>
-      {estimate !== undefined && <div className="estimate"><span>Indicative estimate</span><strong>{money(estimate)}</strong><small>Subject to review and confirmation.</small></div>}
+      <button className="button secondary" type="button" disabled={!origin.trim() || !destination.trim() || !travelDate} onClick={() => run(async () => { const version = estimateVersion.current; const result = await api<Estimate>('/estimate', 'POST', { origin, destination, travelDate }); if (version === estimateVersion.current) setEstimate(result) })}>Get indicative estimate</button>
+      {estimate !== undefined && <div className="estimate"><span>Indicative estimate</span><strong>{moneyRange(estimate.estimateMinPence, estimate.estimatePence)}</strong><small>Subject to review and confirmation.</small></div>}
       <button className="button">Submit enquiry</button>
     </form>}
   </section>
@@ -578,10 +584,10 @@ function Admin({ run, setNotice, openInvoice }: { run: (fn: () => Promise<void>)
   if (!data) return <section className="shell section">Loading administration…</section>
   const routeTargets = [...new Map([...data.routes.map(route => route.name), ...data.manualRoutes.map(route => route.destination)].map(name => [name.toLowerCase(), name])).values()].sort()
   return <section className="shell section"><p className="eyebrow">GH Transport administration</p><h1>Manage your operation.</h1>
-    <div className="info-box">Prices are historical estimates. Check route suitability, vehicle, date, current cost and customer requirements before agreeing a final quote. Driver and job adjustments can change the customer’s initial estimate.{data.benchmarkNeedsImport && ' Previously imported benchmarks and route adjustments are temporarily disabled; reimport the workbook to normalize them.'}</div>
-    <div className="dashboard-grid"><div className="form-card"><h2>Import route prices</h2><p>Upload the private XLSX workbook. This replaces the existing route reference. Customers do not see your source costs or workbook.</p><input type="file" accept=".xlsx" onChange={e => setFile(e.target.files?.[0] || null)} />
-      <button className="button" disabled={!file} onClick={() => run(async () => { const result = await api<{ imported: number; skipped: number }>('/admin/import', 'POST', file); await load(); setNotice(`Imported ${result.imported} destinations; skipped ${result.skipped} invalid rows.`) })}>Import workbook</button><p>{data.routes.length} private route references currently available.</p>
-      <details><summary>Review imported reference prices</summary><p>These are historical source costs, not customer quotes. Flags come from the selected highest-price row; other source rows may also need review.</p>{data.routes.map(route => <div className="rule" key={route.name}><span>{route.name}{route.warning && ` — Review: ${route.warning}`}</span><strong>{money(route.base_pence)}</strong></div>)}</details></div>
+    <div className="info-box">Prices are historical estimates. Check route suitability, vehicle, date, current cost and customer requirements before agreeing a final quote. Driver and job adjustments can change the customer’s initial estimate.{data.benchmarkNeedsImport && ' Reimport the workbook to enable historical ranges and route suggestions.'}</div>
+    <div className="dashboard-grid"><div className="form-card"><h2>Import route prices</h2><p>Upload the private XLSX workbook. This replaces the existing route reference. Verified customers can see route names, but not source costs or the workbook.</p><input type="file" accept=".xlsx" onChange={e => setFile(e.target.files?.[0] || null)} />
+      <button className="button" disabled={!file} onClick={() => run(async () => { const result = await api<{ imported: number; skipped: number }>('/admin/import', 'POST', file); await load(); setNotice(`Imported ${result.imported} destinations; skipped ${result.skipped} invalid rows.`) })}>Import workbook</button><p>{data.routes.length} route references currently available.</p>
+      <details><summary>Review imported reference prices</summary><p>These are historical source costs, not customer quotes. Flags come from the selected highest-price row; other source rows may also need review.</p>{data.routes.map(route => <div className="rule" key={route.name}><span>{route.name}{route.warning && ` — Review: ${route.warning}`}</span><strong>{moneyRange(route.min_base_pence, route.base_pence)}</strong></div>)}</details></div>
       <form className="form-card" onSubmit={e => { e.preventDefault(); run(async () => { await api('/admin/default-fee', 'PUT', { value: fee }); await load(); setNotice('Default fee updated.') }) }}><h2>Default finder’s fee</h2><p>Added to the historical transport cost before any applicable adjustments.</p><label>Percentage<input required type="number" min="0" max="500" step="0.01" value={fee} onChange={e => setFee(e.target.value)} /></label><button className="button">Save default fee</button></form></div>
     <BusinessManagement businesses={data.businesses} run={run} load={load} setNotice={setNotice} />
     <DirectJobForm businesses={data.businesses} run={run} load={load} setNotice={setNotice} />
@@ -706,7 +712,7 @@ function JobCard({ job, invoice, settings, openInvoice, now, drivers, businesses
   const issued = invoice?.status === 'issued'
   const canSend = !!(job.assigned_driver || job.provider_id) && ['assigned', 'collected', 'in_transit', 'arrived'].includes(job.status)
   const locationAge = job.gps_updated_at ? now - new Date(job.gps_updated_at).getTime() : Infinity
-  return <article className="form-card job"><div><p className="eyebrow">{statusName(job.status)} · {job.travel_date}</p><h3>{job.pickup} → {job.destination}</h3><p>Selected collection area: {job.origin_area}</p><p>{job.customer_name} · {job.customer_email} · {job.phone}</p><p>{job.goods}</p><p>Initial estimate: <strong>{money(job.initial_estimate_pence)}</strong> · Last calculated: <strong>{money(job.quoted_pence)}</strong></p>
+  return <article className="form-card job"><div><p className="eyebrow">{statusName(job.status)} · {job.travel_date}</p><h3>{job.pickup} → {job.destination}</h3><p>Selected collection area: {job.origin_area}</p><p>{job.customer_name} · {job.customer_email} · {job.phone}</p><p>{job.goods}</p><p>Initial estimate: <strong>{moneyRange(job.initial_estimate_min_pence, job.initial_estimate_pence)}</strong> · Last calculated: <strong>{money(job.quoted_pence)}</strong></p>
     {job.departure_source === 'gps' && <p>Trip start was detected from GPS movement; confirm or correct it if needed.</p>}
     {job.gps_lat !== null && job.gps_lon !== null && job.gps_updated_at && locationAge >= 0 && locationAge <= 15 * 60 * 1000 && <p>Last shared GPS: {job.gps_lat.toFixed(5)}, {job.gps_lon.toFixed(5)} ({new Date(job.gps_updated_at).toLocaleString()}{locationAge >= 2 * 60 * 1000 ? ', stale' : ''})</p>}
     <p>Tracking email: {job.tracking_email_status === 'sent' ? 'accepted by email provider' : job.tracking_email_status || 'not sent'}</p><small>Reference: {job.id}</small>

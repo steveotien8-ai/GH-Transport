@@ -16,6 +16,8 @@ const percentage = z.union([z.number(), z.string().trim().min(1)]).pipe(z.coerce
 const date = z.iso.date()
 const hash = value => createHash('sha256').update(value).digest('hex')
 const routeKey = value => value.trim().toLowerCase()
+const isGlasgow = value => ['glasgow', 'abp', 'penston', 'abp penston', 'penston abp'].includes(routeKey(value))
+const routeTarget = (origin, destination) => isGlasgow(destination) && !isGlasgow(origin) ? origin : destination
 const activeStatuses = ['assigned', 'collected', 'in_transit', 'arrived']
 const jobStatuses = ['new', ...activeStatuses, 'completed', 'cancelled']
 const asyncRoute = fn => (req, res, next) => Promise.resolve(fn(req, res)).catch(next)
@@ -60,6 +62,7 @@ export function createApp({ pool, sessionStore, sessionSecret, appUrl, sendEmail
   const save = req => new Promise((resolve, reject) => req.session.save(err => err ? reject(err) : resolve()))
   const query = (...args) => pool.query(...args)
   const benchmarksReady = async (dbQuery = query) => (await dbQuery("SELECT value FROM settings WHERE key='benchmark_labels_normalized'")).rows[0].value === 'true'
+  const rangesReady = async (dbQuery = query) => (await dbQuery("SELECT value FROM settings WHERE key='benchmark_ranges_ready'")).rows[0].value === 'true'
 
   app.use('/api', async (req, _res, next) => {
     if (req.session.user?.role === 'driver') {
@@ -85,16 +88,26 @@ export function createApp({ pool, sessionStore, sessionSecret, appUrl, sendEmail
 
   async function estimate(origin, destination, travelDate, dbQuery = query) {
     let routes = await dbQuery('SELECT base_pence FROM manual_routes WHERE origin_key=$1 AND destination_key=$2', [routeKey(origin), routeKey(destination)])
-    if (!routes.rows.length && routeKey(origin) === 'glasgow' && await benchmarksReady(dbQuery)) {
-      routes = await dbQuery('SELECT base_pence FROM routes WHERE lower(name) = lower($1)', [destination])
+    let minBasePence
+    const target = routeTarget(origin, destination)
+    if (!routes.rows.length && (isGlasgow(origin) !== isGlasgow(destination)) && await benchmarksReady(dbQuery) && await rangesReady(dbQuery)) {
+      routes = await dbQuery('SELECT base_pence,min_base_pence FROM routes WHERE lower(name) = lower($1)', [target.trim()])
+      if (routes.rows.length) minBasePence = routes.rows[0].min_base_pence
     }
     if (!routes.rows.length) return null
     const basePence = routes.rows[0].base_pence
-    const total = calculatePrice(basePence, await getPercentages(destination, travelDate, null, 0, dbQuery))
-    return { basePence, total }
+    if (minBasePence === null) throw new Error('Imported route range is missing. Reimport the workbook.')
+    const percentages = await getPercentages(target, travelDate, null, 0, dbQuery)
+    return { basePence, total: calculatePrice(basePence, percentages), minTotal: calculatePrice(minBasePence ?? basePence, percentages) }
   }
 
   app.get('/api/session', (req, res) => res.json({ user: req.session.user || null, customerEmail: req.session.customerEmail || null }))
+  app.get('/api/routes', asyncRoute(async (req, res) => {
+    if (!req.session.customerEmail) return res.status(403).json({ error: 'Verify your email before viewing route suggestions.' })
+    if (!await benchmarksReady() || !await rangesReady()) return res.json({ routes: [] })
+    const result = await query('SELECT name FROM routes ORDER BY name')
+    res.json({ routes: result.rows.map(row => row.name).filter(name => !isGlasgow(name)) })
+  }))
   app.get('/api/activity-clock', asyncRoute(async (_req, res) => {
     const row = (await query("SELECT started_at FROM activity_clock WHERE id='default'")).rows[0]
     const startedAt = row ? new Date(row.started_at).getTime() : NaN
@@ -106,9 +119,9 @@ export function createApp({ pool, sessionStore, sessionSecret, appUrl, sendEmail
   }))
   app.post('/api/estimate', estimateLimit, asyncRoute(async (req, res) => {
     if (!req.session.customerEmail) return res.status(403).json({ error: 'Verify your email before requesting an estimate.' })
-    const input = z.object({ origin: text(100), destination: text(200), travelDate: date }).parse(req.body)
+    const input = z.object({ origin: text(200), destination: text(200), travelDate: date }).parse(req.body)
     const result = await estimate(input.origin, input.destination, input.travelDate)
-    res.json({ estimatePence: result?.total ?? null })
+    res.json({ estimatePence: result?.total ?? null, estimateMinPence: result?.minTotal ?? null })
   }))
   app.post('/api/login', authLimit, asyncRoute(async (req, res) => {
     const input = z.object({ email: emailSchema, password: z.string().max(200) }).parse(req.body)
@@ -274,15 +287,15 @@ export function createApp({ pool, sessionStore, sessionSecret, appUrl, sendEmail
   app.post('/api/jobs', asyncRoute(async (req, res) => {
     if (!req.session.customerEmail) return res.status(403).json({ error: 'Verify your email before submitting an enquiry.' })
     const input = z.object({
-      name: text(120), phone: text(40), pickup: text(250), origin: text(100),
+      name: text(120), phone: text(40), pickup: text(250), origin: text(200),
       destination: text(200), travelDate: date, goods: text(2000),
     }).parse(req.body)
     const quote = await estimate(input.origin, input.destination, input.travelDate)
     const id = randomUUID()
-    await query(`INSERT INTO jobs (id, customer_email, customer_name, phone, pickup, origin_area, destination, travel_date, goods, base_pence, initial_estimate_pence)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-    [id, req.session.customerEmail, input.name, input.phone, input.pickup, input.origin, input.destination, input.travelDate, input.goods, quote?.basePence ?? null, quote?.total ?? null])
-    res.status(201).json({ id, estimatePence: quote?.total ?? null })
+    await query(`INSERT INTO jobs (id, customer_email, customer_name, phone, pickup, origin_area, destination, travel_date, goods, base_pence, initial_estimate_pence, initial_estimate_min_pence)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+    [id, req.session.customerEmail, input.name, input.phone, input.pickup, input.origin, input.destination, input.travelDate, input.goods, quote?.basePence ?? null, quote?.total ?? null, quote?.minTotal ?? null])
+    res.status(201).json({ id, estimatePence: quote?.total ?? null, estimateMinPence: quote?.minTotal ?? null })
   }))
   app.post('/api/tracking/access', trackingLimit, asyncRoute(async (req, res) => {
     const { code } = z.object({ code: z.string().max(80) }).parse(req.body)
@@ -319,24 +332,25 @@ export function createApp({ pool, sessionStore, sessionSecret, appUrl, sendEmail
     res.json({ status: job.status, pickup: job.pickup, destination: job.destination, durationMinutes: job.duration_minutes, departureSource: job.departure_source, eta, location })
   }))
   app.get('/api/admin/data', requireRole('admin'), asyncRoute(async (_req, res) => {
-    const [drivers, jobs, rules, settings, routes, manualRoutes, businesses, invoices, invoiceSettings, ready] = await Promise.all([
+    const [drivers, jobs, rules, settings, routes, manualRoutes, businesses, invoices, invoiceSettings, ready, rangeReady] = await Promise.all([
       query("SELECT id,name,email,phone,has_truck,locations,closed_at FROM users WHERE role = 'driver' ORDER BY name"),
       query(`SELECT id,customer_email,customer_name,phone,pickup,origin_area,destination,travel_date,goods,
-        base_pence,initial_estimate_pence,assigned_driver,job_fee,quoted_pence,status,created_at,
+        base_pence,initial_estimate_pence,initial_estimate_min_pence,assigned_driver,job_fee,quoted_pence,status,created_at,
         duration_minutes,revision,trip_started_at,departure_source,tracking_email_status,gps_lat,gps_lon,gps_accuracy,gps_updated_at,
         customer_business_id,billing_address,provider_id,payee_type,agreed_pay_pence,payout_paid
         FROM jobs ORDER BY created_at DESC`),
       query('SELECT * FROM fee_rules ORDER BY kind, id'),
       query("SELECT value FROM settings WHERE key = 'default_fee'"),
-      query('SELECT name, base_pence, warning FROM routes ORDER BY name'),
+      query('SELECT name, base_pence, min_base_pence, warning FROM routes ORDER BY name'),
       query('SELECT origin,destination,base_pence FROM manual_routes ORDER BY origin,destination'),
       query('SELECT * FROM businesses ORDER BY name'),
       query('SELECT * FROM invoices ORDER BY issued_at DESC'),
       query("SELECT * FROM invoice_settings WHERE id='default'"),
       benchmarksReady(),
+      rangesReady(),
     ])
     res.set('Cache-Control', 'no-store')
-    res.json({ drivers: drivers.rows, jobs: jobs.rows, rules: ready ? rules.rows : rules.rows.map(rule => rule.kind === 'route' ? { ...rule, target: null } : rule), defaultFee: Number(settings.rows[0].value), routes: ready ? routes.rows : [], manualRoutes: manualRoutes.rows, businesses: businesses.rows, invoices: invoices.rows, invoiceSettings: invoiceSettings.rows[0], benchmarkNeedsImport: !ready })
+    res.json({ drivers: drivers.rows, jobs: jobs.rows, rules: ready ? rules.rows : rules.rows.map(rule => rule.kind === 'route' ? { ...rule, target: null } : rule), defaultFee: Number(settings.rows[0].value), routes: ready ? routes.rows : [], manualRoutes: manualRoutes.rows, businesses: businesses.rows, invoices: invoices.rows, invoiceSettings: invoiceSettings.rows[0], benchmarkNeedsImport: !ready || !rangeReady })
   }))
   const businessInput = z.object({ name: text(120), role: z.enum(['customer', 'provider', 'both']), email: emailSchema, phone: text(40), address: text(1000) })
   app.post('/api/admin/businesses', requireRole('admin'), asyncRoute(async (req, res) => {
@@ -352,14 +366,14 @@ export function createApp({ pool, sessionStore, sessionSecret, appUrl, sendEmail
     res.json({ ok: true })
   }))
   app.post('/api/admin/jobs', requireRole('admin'), asyncRoute(async (req, res) => {
-    const input = z.object({ businessId: text(100), pickup: text(250), origin: text(100), destination: text(200), travelDate: date, goods: text(2000) }).parse(req.body)
+    const input = z.object({ businessId: text(100), pickup: text(250), origin: text(200), destination: text(200), travelDate: date, goods: text(2000) }).parse(req.body)
     const business = (await query("SELECT * FROM businesses WHERE id=$1 AND role IN ('customer','both')", [input.businessId])).rows[0]
     if (!business) return res.status(400).json({ error: 'Select a customer business.' })
     const quote = await estimate(input.origin, input.destination, input.travelDate)
     const id = randomUUID()
-    await query(`INSERT INTO jobs (id,customer_email,customer_name,phone,pickup,origin_area,destination,travel_date,goods,base_pence,initial_estimate_pence,customer_business_id,billing_address)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
-    [id, business.email, business.name, business.phone, input.pickup, input.origin, input.destination, input.travelDate, input.goods, quote?.basePence ?? null, quote?.total ?? null, business.id, business.address])
+    await query(`INSERT INTO jobs (id,customer_email,customer_name,phone,pickup,origin_area,destination,travel_date,goods,base_pence,initial_estimate_pence,initial_estimate_min_pence,customer_business_id,billing_address)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+    [id, business.email, business.name, business.phone, input.pickup, input.origin, input.destination, input.travelDate, input.goods, quote?.basePence ?? null, quote?.total ?? null, quote?.minTotal ?? null, business.id, business.address])
     res.status(201).json({ id })
   }))
   app.put('/api/admin/invoice-settings', requireRole('admin'), asyncRoute(async (req, res) => {
@@ -401,8 +415,9 @@ export function createApp({ pool, sessionStore, sessionSecret, appUrl, sendEmail
         if (rule.normalized !== rule.target) await client.query('UPDATE fee_rules SET target=$1 WHERE id=$2', [rule.normalized, rule.id])
       }
       await client.query('DELETE FROM routes')
-      for (const route of routes) await client.query('INSERT INTO routes (name, base_pence, warning) VALUES ($1,$2,$3)', [route.name, route.basePence, route.warning])
+      for (const route of routes) await client.query('INSERT INTO routes (name, base_pence, min_base_pence, warning) VALUES ($1,$2,$3,$4)', [route.name, route.basePence, route.minBasePence, route.warning])
       await client.query("UPDATE settings SET value='true' WHERE key='benchmark_labels_normalized'")
+      await client.query("UPDATE settings SET value='true' WHERE key='benchmark_ranges_ready'")
       await client.query('COMMIT')
     } catch (error) {
       await client.query('ROLLBACK')
@@ -508,7 +523,7 @@ export function createApp({ pool, sessionStore, sessionSecret, appUrl, sendEmail
         (job.billing_address ?? null) !== billingAddress
       if (invoice?.status === 'issued' && financialChange) throw new RequestError(409, 'Issued invoice details cannot be changed. Handle corrections outside the app.')
       if (job.payout_paid && financialChange) throw new RequestError(409, 'Mark the payout unpaid before changing the payee or amount.')
-      total = invoice?.status === 'issued' ? job.quoted_pence : agreed === null ? null : calculatePrice(agreed, await getPercentages(job.destination, job.travel_date, input.driver, input.jobFee, dbQuery))
+      total = invoice?.status === 'issued' ? job.quoted_pence : agreed === null ? null : calculatePrice(agreed, await getPercentages(routeTarget(job.origin_area, job.destination), job.travel_date, input.driver, input.jobFee, dbQuery))
       if (total !== null) invoiceAmounts(agreed, total)
       const resetDeparture = changedDriver || (input.status !== job.status && ['new', 'assigned', 'collected'].includes(input.status))
       const started = input.status === 'in_transit' && (job.status !== 'in_transit' || changedDriver)

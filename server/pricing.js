@@ -21,9 +21,10 @@ export async function readRoutePrices(buffer) {
   if (!match) throw new Error('The workbook must include its original route-assumption notes.')
   const alias = match[1].trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const aliasPattern = new RegExp(`\\b${alias}\\b`, 'gi')
-  const normalize = value => value.replace(aliasPattern, 'Glasgow')
+  const normalize = value => value.replace(aliasPattern, 'Glasgow').replace(/\bABP\b/gi, 'Glasgow').replace(/\bGlasgow\s+Glasgow\b/gi, 'Glasgow')
   const headers = sheet.getRow(1)
   if (headers.getCell(3).text.trim() !== 'Depot / route' ||
+      headers.getCell(5).text.trim() !== 'Lowest total GBP' ||
       headers.getCell(6).text.trim() !== 'Highest total GBP') {
     throw new Error('The route price table has unexpected columns.')
   }
@@ -32,17 +33,21 @@ export async function readRoutePrices(buffer) {
   sheet.eachRow((row, number) => {
     if (number === 1) return
     const name = normalize(row.getCell(3).text.trim())
-    const value = Number(row.getCell(6).value)
-    if (!name || name.length > 200 || !Number.isFinite(value) || value <= 0 || value > 1000000) {
+    const min = Number(row.getCell(5).value)
+    const max = Number(row.getCell(6).value)
+    if (!name || name.length > 200 || !Number.isFinite(min) || !Number.isFinite(max) || Math.round(min * 100) < 1 || max < min || max > 1000000) {
       skipped++
       return
     }
     const key = name.toLowerCase()
-    const amount = Math.round(value * 100)
+    const minAmount = Math.round(min * 100)
+    const amount = Math.round(max * 100)
     const previous = routes.get(key)
     const warning = normalize(row.getCell(15).text.trim()).slice(0, 1000)
     if (!previous || previous.basePence < amount || (previous.basePence === amount && previous.warning && !warning)) {
-      routes.set(key, { name, basePence: amount, warning })
+      routes.set(key, { name, minBasePence: Math.min(minAmount, previous?.minBasePence ?? minAmount), basePence: amount, warning })
+    } else {
+      previous.minBasePence = Math.min(previous.minBasePence, minAmount)
     }
   })
   if (!routes.size) throw new Error('No valid route prices were found.')
