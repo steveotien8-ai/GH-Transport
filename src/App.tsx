@@ -257,21 +257,55 @@ function Home({ navigate }: { navigate: (page: string) => void }) {
 }
 
 function PrototypeCounters() {
-  const [drivers, setDrivers] = useState(1320)
-  const [jobs, setJobs] = useState(43567)
+  const [counts, setCounts] = useState<{ drivers: number; jobs: number } | null>(null)
+  const [clockError, setClockError] = useState(false)
   useEffect(() => {
-    const driversTimer = window.setInterval(() => setDrivers(value => value + 1), 5000)
-    const jobsTimer = window.setInterval(() => setJobs(value => value + 1), 30000)
-    return () => { window.clearInterval(driversTimer); window.clearInterval(jobsTimer) }
+    let active = true
+    let inFlight = false
+    let reference: { elapsed: number; receivedAt: number } | null = null
+    const updateCounts = () => {
+      if (!reference) return
+      const elapsed = reference.elapsed + performance.now() - reference.receivedAt
+      const drivers = 1320 + Math.floor(elapsed / 5000)
+      const jobs = 43567 + Math.floor(elapsed / 30000)
+      setCounts(previous => previous?.drivers === drivers && previous.jobs === jobs ? previous : { drivers, jobs })
+    }
+    const sync = async () => {
+      if (inFlight) return
+      inFlight = true
+      try {
+        const clock = await api<{ startedAt: number; serverTime: number }>('/activity-clock')
+        if (!Number.isFinite(clock.startedAt) || !Number.isFinite(clock.serverTime) || clock.serverTime < clock.startedAt) throw new Error('Invalid activity clock.')
+        if (active) {
+          reference = { elapsed: clock.serverTime - clock.startedAt, receivedAt: performance.now() }
+          setClockError(false)
+          updateCounts()
+        }
+      } catch {
+        if (active) setClockError(true)
+      } finally { inFlight = false }
+    }
+    const onVisibilityChange = () => { if (!document.hidden) void sync() }
+    void sync()
+    const updateTimer = window.setInterval(updateCounts, 250)
+    const syncTimer = window.setInterval(() => { if (!document.hidden) void sync() }, 300000)
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    return () => {
+      active = false
+      window.clearInterval(updateTimer)
+      window.clearInterval(syncTimer)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+    }
   }, [])
   return <section className="prototype-stats" aria-labelledby="prototype-stats-heading">
     <div className="shell prototype-stats-inner">
       <div className="prototype-stats-copy">
         <p className="eyebrow">OUR NETWORK</p>
         <h2 id="prototype-stats-heading">Activity at a glance.</h2>
+        {clockError && <p className="activity-clock-error" role="status">Unable to update figures. Please try again later.</p>}
       </div>
-      <div className="prototype-stat"><span>Drivers signed up</span><strong>{drivers.toLocaleString('en-GB')}</strong></div>
-      <div className="prototype-stat"><span>Jobs completed</span><strong>{jobs.toLocaleString('en-GB')}</strong></div>
+      <div className="prototype-stat"><span>Drivers signed up</span><strong>{counts ? counts.drivers.toLocaleString('en-GB') : '—'}</strong></div>
+      <div className="prototype-stat"><span>Jobs completed</span><strong>{counts ? counts.jobs.toLocaleString('en-GB') : '—'}</strong></div>
     </div>
   </section>
 }

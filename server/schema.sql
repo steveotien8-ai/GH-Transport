@@ -9,6 +9,10 @@ CREATE TABLE IF NOT EXISTS settings (
   key text PRIMARY KEY, value text NOT NULL
 );
 INSERT INTO settings (key, value) VALUES ('default_fee', '15') ON CONFLICT DO NOTHING;
+CREATE TABLE IF NOT EXISTS activity_clock (
+  id text PRIMARY KEY, started_at timestamptz NOT NULL DEFAULT now()
+);
+INSERT INTO activity_clock (id) VALUES ('default') ON CONFLICT DO NOTHING;
 CREATE TABLE IF NOT EXISTS routes (
   name text PRIMARY KEY, base_pence integer NOT NULL CHECK (base_pence > 0), warning text NOT NULL DEFAULT ''
 );

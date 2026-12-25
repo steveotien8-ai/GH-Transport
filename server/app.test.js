@@ -61,6 +61,28 @@ test('tracking schema migration preserves existing jobs', async () => {
   assert.equal(job.tracking_hash, null)
 })
 
+test('activity clock is shared and persists across schema updates and app instances', async () => {
+  const db = newDb({ noAstCoverageCheck: true })
+  const schema = await readFile(new URL('./schema.sql', import.meta.url), 'utf8')
+  db.public.none(schema)
+  const { Pool } = db.adapters.createPg()
+  const pool = new Pool()
+  const startedAt = new Date('2027-01-01T10:00:00Z')
+  await pool.query("UPDATE activity_clock SET started_at=$1 WHERE id='default'", [startedAt])
+  db.public.none(schema)
+  let now = new Date(startedAt.getTime() + 4999)
+  const options = { pool, sessionStore: new session.MemoryStore(), sessionSecret: 'test-secret-with-at-least-thirty-two-characters', appUrl: 'http://localhost:5173', sendEmail: async () => {}, sendTrackingEmail: async () => {}, clock: () => now }
+  const first = createApp(options)
+  const second = createApp(options)
+  const response = await request(first).get('/api/activity-clock').expect(200)
+  assert.equal(response.headers['cache-control'], 'no-store')
+  assert.deepEqual(response.body, { startedAt: startedAt.getTime(), serverTime: now.getTime() })
+  assert.deepEqual((await request(second).get('/api/activity-clock').expect(200)).body, response.body)
+  now = new Date(startedAt.getTime() + 30000)
+  assert.deepEqual((await request(second).get('/api/activity-clock').expect(200)).body, { startedAt: startedAt.getTime(), serverTime: now.getTime() })
+  await pool.end()
+})
+
 test('driver account closure revokes sessions and protects active jobs and unpaid payouts', async () => {
   const db = newDb()
   db.public.none(await readFile(new URL('./schema.sql', import.meta.url), 'utf8'))

@@ -95,6 +95,15 @@ export function createApp({ pool, sessionStore, sessionSecret, appUrl, sendEmail
   }
 
   app.get('/api/session', (req, res) => res.json({ user: req.session.user || null, customerEmail: req.session.customerEmail || null }))
+  app.get('/api/activity-clock', asyncRoute(async (_req, res) => {
+    const row = (await query("SELECT started_at FROM activity_clock WHERE id='default'")).rows[0]
+    const startedAt = row ? new Date(row.started_at).getTime() : NaN
+    const serverTime = clock().getTime()
+    if (!Number.isFinite(startedAt) || !Number.isFinite(serverTime) || startedAt > serverTime) {
+      throw new Error('Activity clock is missing or invalid.')
+    }
+    res.json({ startedAt, serverTime })
+  }))
   app.post('/api/estimate', estimateLimit, asyncRoute(async (req, res) => {
     if (!req.session.customerEmail) return res.status(403).json({ error: 'Verify your email before requesting an estimate.' })
     const input = z.object({ origin: text(100), destination: text(200), travelDate: date }).parse(req.body)

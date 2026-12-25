@@ -10,6 +10,8 @@ A transport enquiry and driver-registration application. React and Vite serve th
 - Assignment creates a customer invoice draft. The administrator can review it, issue a VAT invoice after confirming registration, print or save it as PDF, and record customer payments and payee payouts separately.
 - On assignment, the customer is emailed a private tracking code. They can use it to view status, the countdown and any driver-shared location. The administrator must still contact customers to agree a final price. Drivers see assigned jobs when they sign in; driver notifications are not implemented.
 
+The homepage activity figures are time-based demonstration counters, not counts of real drivers or completed jobs. Their shared start time is created when the database schema is first upgraded and survives application restarts; each visitor derives the displayed totals from the server clock. Restoring an older database backup can restore an older start time.
+
 ## Pricing
 
 The importer reads the `Route Price Table` sheet, using `Depot / route` and `Highest total GBP`. It requires the workbook's `Read Me` route-assumption metadata to normalize the source origin to Glasgow in imported labels and warnings. It groups destination names case-insensitively and uses the highest historical price for each. The selected row's review flag is visible in the admin dashboard. Importing replaces the existing route reference and normalizes matching route-adjustment labels, but does not rewrite existing jobs or manual routes. The workbook is processed in memory; customer and haulier columns and transaction history are not saved.

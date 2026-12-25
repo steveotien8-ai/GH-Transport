@@ -48,6 +48,7 @@ h3 { font-size: 21px; }
 .prototype-stats { background: #f0f4ef; }
 .prototype-stats-inner { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 48px; align-items: center; padding-block: 70px; }
 .prototype-stats-copy h2 { margin-bottom: 12px; font-size: clamp(30px, 3vw, 42px); }
+.activity-clock-error { margin-bottom: 0; color: #8c2823; font-size: 13px; }
 .prototype-stat { display: flex; flex-direction: column; gap: 14px; padding-left: 32px; border-left: 1px solid #cbd9cf; }
 .prototype-stat span { color: #506b68; font-size: 13px; font-weight: 700; }
 .prototype-stat strong { color: #16383b; font-size: clamp(40px, 4vw, 58px); letter-spacing: -.05em; line-height: 1; font-variant-numeric: tabular-nums; }
