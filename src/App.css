@@ -10,8 +10,8 @@
 .brand-mark .brand-dot { display: inline; }
 .brand-dot { color: #d3a449; }
 .nav-links { display: flex; align-items: center; gap: 30px; }
-.nav-links button, .footer-links button { border: 0; background: none; color: #304448; padding: 10px 0; font-size: 13px; font-weight: 650; }
-.nav-links button:hover, .footer-links button:hover { color: #ad7827; }
+.nav-links button, .footer-links button, .footer-links a { border: 0; background: none; color: #304448; padding: 10px 0; font-size: 13px; font-weight: 650; text-decoration: none; }
+.nav-links button:hover, .footer-links button:hover, .footer-links a:hover { color: #ad7827; }
 .nav-links .nav-cta { display: inline-flex; align-items: center; gap: 28px; padding: 14px 18px; border-radius: 3px; color: #fff; background: #12363b; }
 .nav-links .nav-cta:hover { color: #fff; background: #245157; }
 .nav-toggle { display: none; }
@@ -119,11 +119,16 @@ footer { background: #0c282d; color: #fff; }
 .footer strong { font-size: 21px; letter-spacing: -.04em; }
 .footer p, .footer-note { margin: 8px 0 0; color: #aabfba; font-size: 12px; }
 .footer-links { display: flex; gap: 24px; flex-wrap: wrap; }
-.footer-links button { color: #d5e0dc; }
+.footer-links button, .footer-links a { color: #d5e0dc; }
+.legal-page h2 { margin-top: 40px; font-size: 27px; }
+.legal-page a, .cookie-notice a { color: #245c55; text-decoration: underline; }
+.cookie-notice { position: fixed; z-index: 15; inset: auto 24px 24px; display: flex; align-items: center; justify-content: space-between; gap: 24px; max-width: 1000px; margin-inline: auto; padding: 22px 24px; border: 1px solid #cbd9cf; border-radius: 5px; background: #fff; box-shadow: 0 12px 40px rgba(9, 36, 36, .2); }
+.cookie-notice p { margin: 6px 0 0; font-size: 13px; }
+.cookie-notice .button { flex-shrink: 0; }
 .invoice-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
 .preserve-lines { white-space: pre-line; overflow-wrap: anywhere; }
 @media print {
-  .topbar, footer, .invoice-actions, .alert, .skip-link { display: none !important; }
+  .topbar, footer, .invoice-actions, .alert, .skip-link, .cookie-notice { display: none !important; }
   .invoice-page { width: 100%; max-width: none; padding: 0; }
   .invoice-page .form-card { border: 0; padding: 0; box-shadow: none; }
 }
@@ -168,6 +173,7 @@ footer { background: #0c282d; color: #fff; }
   .driver-banner { min-height: 0; align-items: flex-start; flex-direction: column; padding-block: 65px; }
   .footer { min-height: 0; align-items: flex-start; flex-direction: column; gap: 20px; }
   .footer-links { gap: 18px; }
+  .cookie-notice { inset: auto 12px 12px; align-items: stretch; flex-direction: column; gap: 12px; max-height: 65vh; overflow-y: auto; padding: 18px; }
   .desktop-break { display: none; }
 }
 @media (max-width: 420px) {

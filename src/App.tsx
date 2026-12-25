@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import './App.css'
+import { PrivacyPolicy, Terms } from './Legal'
 
 type User = { id: string; email: string; name: string; role: 'admin' | 'driver' }
 type Session = { user: User | null; customerEmail: string | null }
-type Driver = { id: string; name: string; email: string; phone: string; has_truck: boolean; locations: string }
+type Driver = { id: string; name: string; email: string; phone: string; has_truck: boolean; locations: string; closed_at: string | null }
 type Job = {
   id: string; customer_name: string; customer_email: string; phone: string; pickup: string
   origin_area: string; destination: string; travel_date: string; goods: string; status: string
@@ -57,12 +58,16 @@ const statusName = (status: string) => statusNames[status] || status
 
 function App() {
   const [session, setSession] = useState<Session>({ user: null, customerEmail: null })
-  const [page, setPage] = useState(location.pathname === '/verify' ? 'verify' : 'home')
+  const [page, setPage] = useState(() => ({ '/verify': 'verify', '/privacy': 'privacy', '/terms': 'terms' }[location.pathname] || 'home'))
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [verifyToken] = useState(() => location.hash.slice(1))
   const [invoiceView, setInvoiceView] = useState<InvoiceView | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [cookieNotice, setCookieNotice] = useState(() => {
+    try { return localStorage.getItem('gh-cookie-notice') === 'acknowledged' ? 'acknowledged' : 'show' }
+    catch { return 'unavailable' }
+  })
 
   const refresh = useCallback(async () => {
     const currentSession = await api<Session>('/session')
@@ -71,10 +76,20 @@ function App() {
   useEffect(() => {
     api<Session>('/session').then(setSession).catch(err => setError(message(err)))
   }, [])
+  useEffect(() => {
+    const onPopState = () => setPage(({ '/privacy': 'privacy', '/terms': 'terms', '/verify': 'verify' }[location.pathname] || 'home'))
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [])
   const navigate = (next: string) => {
     setError(''); setNotice(''); setPage(next); setMenuOpen(false)
-    history.replaceState(null, '', '/')
+    if (next === 'privacy' || next === 'terms') history.pushState(null, '', `/${next}`)
+    else history.replaceState(null, '', '/')
     window.scrollTo(0, 0)
+  }
+  const acknowledgeCookies = () => {
+    try { localStorage.setItem('gh-cookie-notice', 'acknowledged'); setCookieNotice('acknowledged') }
+    catch { setCookieNotice('unavailable') }
   }
   const run = useCallback(async (fn: () => Promise<void>) => {
     setError(''); setNotice('')
@@ -107,6 +122,8 @@ function App() {
         {error && <div className="shell alert error" role="alert">{error}</div>}
         {notice && <div className="shell alert success" role="status">{notice}</div>}
         {page === 'home' && <Home navigate={navigate} />}
+        {page === 'privacy' && <PrivacyPolicy />}
+        {page === 'terms' && <Terms />}
         {page === 'enquiry' && <Enquiry session={session} run={run} setNotice={setNotice} />}
         {page === 'tracking' && <Tracking />}
         {page === 'verify' && <section className="shell narrow section"><p className="eyebrow">One more step</p><h1>Verify your email</h1><p>Confirm your email address to send a transport enquiry. Verification links expire after 30 minutes.</p>
@@ -118,11 +135,15 @@ function App() {
         </section>}
         {page === 'drivers' && <DriverRegister routes={preferredLocations} run={run} onSuccess={async () => { await refresh(); navigate('driver') }} />}
         {page === 'login' && <Login run={run} onSuccess={async user => { await refresh(); navigate(user.role === 'admin' ? 'admin' : 'driver') }} />}
-        {page === 'driver' && session.user?.role === 'driver' && <DriverDashboard routes={preferredLocations} run={run} setNotice={setNotice} />}
+        {page === 'driver' && session.user?.role === 'driver' && <DriverDashboard routes={preferredLocations} run={run} setNotice={setNotice} onClose={async () => { setSession({ user: null, customerEmail: null }); navigate('home'); setNotice('Your driver account has been closed.') }} />}
         {page === 'admin' && session.user?.role === 'admin' && <Admin run={run} setNotice={setNotice} openInvoice={value => { setInvoiceView(value); navigate('invoice') }} />}
         {page === 'invoice' && session.user?.role === 'admin' && invoiceView && <InvoicePage value={invoiceView} back={() => navigate('admin')} />}
       </main>
-      <footer><div className="shell footer"><div><strong>GH Transport<span className="brand-dot">.</span></strong><p>Better connections for the road ahead.</p></div><div className="footer-links"><button onClick={() => navigate('enquiry')}>Request transport</button><button onClick={() => navigate('drivers')}>For drivers</button><button onClick={() => navigate('tracking')}>Track a job</button></div><span className="footer-note">Connecting people and transport across the UK.</span></div></footer>
+      <footer><div className="shell footer"><div><strong>GH Transport<span className="brand-dot">.</span></strong><p>Better connections for the road ahead.</p></div><div className="footer-links"><button onClick={() => navigate('enquiry')}>Request transport</button><button onClick={() => navigate('drivers')}>For drivers</button><button onClick={() => navigate('tracking')}>Track a job</button><a href="/privacy" onClick={e => { e.preventDefault(); navigate('privacy') }}>Privacy and cookies</a><a href="/terms" onClick={e => { e.preventDefault(); navigate('terms') }}>Terms</a></div><span className="footer-note">Connecting people and transport across the UK.</span></div></footer>
+      {cookieNotice !== 'acknowledged' && <aside className="cookie-notice" aria-label="Cookie notice">
+        <div><strong>Cookies and your privacy</strong><p>We use only essential storage for secure sessions and to remember this notice. We do not use optional analytics or advertising cookies. <a href="/privacy" onClick={e => { e.preventDefault(); navigate('privacy') }}>Privacy and cookie details</a></p>{cookieNotice === 'unavailable' && <p role="status">Your browser could not save this choice, so this notice may reappear.</p>}</div>
+        <button className="button" onClick={acknowledgeCookies}>OK</button>
+      </aside>}
     </>
   )
 }
@@ -173,6 +194,7 @@ function DriverRegister({ routes, run, onSuccess }: { routes: string[]; run: (fn
       <label>Password <span className="hint">At least 12 characters.</span><input required type="password" minLength={12} maxLength={72} value={password} onChange={e => setPassword(e.target.value)} autoComplete="new-password" /></label>
       <label>Truck availability<select value={hasTruck ? 'yes' : 'no'} onChange={e => setHasTruck(e.target.value === 'yes')}><option value="no">I am available to drive someone else’s truck</option><option value="yes">I have my own truck</option></select></label>
       <LocationFields routes={routes} selected={selected} setSelected={setSelected} extra={extra} setExtra={setExtra} />
+      <p>Read our <a href="/privacy">privacy and cookie policy</a> and <a href="/terms">terms</a>.</p>
       <button className="button" disabled={!locations}>Create driver account</button>
     </form></section>
 }
@@ -196,7 +218,7 @@ function Enquiry({ session, run, setNotice }: { session: Session; run: (fn: () =
   return <section className="shell narrow section"><p className="eyebrow">Request transport</p><h1>Tell us about your journey.</h1><p>Share a few details and we’ll review your request. Businesses and individuals are welcome.</p>
     <div className="info-box"><strong>A note on estimates</strong><p>Estimates use a matching manually set route price or a Glasgow benchmark, plus applicable fees. They exclude any VAT that may apply. They are indicative only, not a confirmed quote. Details, driver allocation and current costs may change the price.</p></div>
     {!session.customerEmail ? <form className="form-card" onSubmit={e => { e.preventDefault(); run(async () => { await api('/customer/send-link', 'POST', { email }); setNotice('Check your email for a verification link. It expires in 30 minutes.') }) }}>
-      <h2>First, verify your email.</h2><p>We’ll send a link so you can return and submit your enquiry.</p><label>Email address<input required type="email" value={email} onChange={e => setEmail(e.target.value)} /></label><button className="button">Send verification link</button>
+      <h2>First, verify your email.</h2><p>We’ll send a link so you can return and submit your enquiry. Read our <a href="/privacy">privacy and cookie policy</a> and <a href="/terms">terms</a>.</p><label>Email address<input required type="email" value={email} onChange={e => setEmail(e.target.value)} /></label><button className="button">Send verification link</button>
     </form> : <form className="form-card" onSubmit={e => { e.preventDefault(); run(async () => {
       const result = await api<{ id: string; estimatePence: number | null }>('/jobs', 'POST', { name, phone, pickup, origin: actualOrigin, destination, travelDate, goods })
       setNotice(`Enquiry submitted. Reference: ${result.id}. ${result.estimatePence === null ? 'We will review your route and contact you.' : `Indicative estimate: ${money(result.estimatePence)}. We will contact you to confirm.`}`)
@@ -269,9 +291,10 @@ function Tracking() {
   </section>
 }
 
-function DriverDashboard({ routes, run, setNotice }: { routes: string[]; run: (fn: () => Promise<void>) => void; setNotice: (text: string) => void }) {
+function DriverDashboard({ routes, run, setNotice, onClose }: { routes: string[]; run: (fn: () => Promise<void>) => void; setNotice: (text: string) => void; onClose: () => void }) {
   const [profile, setProfile] = useState<Profile | null>(null), [jobs, setJobs] = useState<DriverJob[]>([])
   const [selected, setSelected] = useState<string[]>([]), [extra, setExtra] = useState('')
+  const [closePassword, setClosePassword] = useState('')
   const refreshJobs = useCallback(() => {
     api<DriverJob[]>('/driver/jobs').then(setJobs).catch(err => run(async () => { throw err }))
   }, [run])
@@ -288,7 +311,16 @@ function DriverDashboard({ routes, run, setNotice }: { routes: string[]; run: (f
       <h2>Your preferences</h2><label>Name<input required value={profile.name} onChange={e => setProfile({ ...profile, name: e.target.value })} /></label><label>Phone<input required value={profile.phone} onChange={e => setProfile({ ...profile, phone: e.target.value })} /></label>
       <label>Truck availability<select value={profile.has_truck ? 'yes' : 'no'} onChange={e => setProfile({ ...profile, has_truck: e.target.value === 'yes' })}><option value="no">Available to drive someone else’s truck</option><option value="yes">I have my own truck</option></select></label>
       <LocationFields routes={routes} selected={selected} setSelected={setSelected} extra={extra} setExtra={setExtra} /><button className="button">Save preferences</button>
-    </form></div></section>
+    </form></div>
+    <form className="form-card block" onSubmit={e => {
+      e.preventDefault()
+      if (!window.confirm('Close your driver account? You will lose access to your dashboard.')) return
+      run(async () => { await api('/driver/account', 'DELETE', { password: closePassword }); onClose() })
+    }}>
+      <h2>Close your account</h2><p>Closing ends your access on all devices. Active jobs or unpaid amounts must be resolved first. We retain records where needed for payments, legal obligations or claims; contact us to request erasure. Contact us if you later want to register with the same email.</p>
+      <label>Confirm your password<input type="password" required autoComplete="current-password" value={closePassword} onChange={e => setClosePassword(e.target.value)} /></label>
+      <button className="button secondary">Close driver account</button>
+    </form></section>
 }
 
 function LocationSharing({ jobId, onDeparture }: { jobId: string; onDeparture: () => void }) {
@@ -402,13 +434,13 @@ function Admin({ run, setNotice, openInvoice }: { run: (fn: () => Promise<void>)
       <form className="rule-form" onSubmit={e => { e.preventDefault(); run(async () => { await api('/admin/rules', 'POST', { kind, target, startDate, endDate, percentage }); await load(); setPercentage(''); setNotice('Adjustment added.') }) }}>
         <label>Adjustment type<select value={kind} onChange={e => { setKind(e.target.value); setTarget('') }}><option value="route">Route</option><option value="date">Date range</option><option value="driver">Driver</option></select></label>
         {kind === 'date' ? <><label>From<input type="date" required value={startDate} onChange={e => setStartDate(e.target.value)} /></label><label>To<input type="date" required value={endDate} onChange={e => setEndDate(e.target.value)} /></label></> :
-          <label>{kind === 'route' ? 'Route' : 'Driver'}<select required value={target} onChange={e => setTarget(e.target.value)}><option value="">Select…</option>{kind === 'route' ? routeTargets.map(name => <option key={name} value={name}>{name}</option>) : data.drivers.map(driver => <option key={driver.id} value={driver.id}>{driver.name} ({driver.email})</option>)}</select></label>}
+          <label>{kind === 'route' ? 'Route' : 'Driver'}<select required value={target} onChange={e => setTarget(e.target.value)}><option value="">Select…</option>{kind === 'route' ? routeTargets.map(name => <option key={name} value={name}>{name}</option>) : data.drivers.filter(driver => !driver.closed_at).map(driver => <option key={driver.id} value={driver.id}>{driver.name} ({driver.email})</option>)}</select></label>}
         <label>Extra %<input type="number" required min="0" max="500" step="0.01" value={percentage} onChange={e => setPercentage(e.target.value)} /></label><button className="button">Add adjustment</button>
       </form>
       {data.rules.length === 0 ? <p>No adjustments configured.</p> : data.rules.map(rule => <div className="rule" key={rule.id}><span>{rule.kind}: {rule.kind === 'date' ? `${rule.start_date} to ${rule.end_date}` : rule.kind === 'driver' ? data.drivers.find(driver => driver.id === rule.target)?.name || 'Unknown driver' : rule.target || 'Legacy adjustment; reimport required'} · +{rule.percentage}%</span><button className="text-button" onClick={() => run(async () => { await api(`/admin/rules/${rule.id}`, 'DELETE', {}); await load(); setNotice('Adjustment removed.') })}>Remove</button></div>)}
     </div>
     <div className="block"><h2>Customer enquiries ({data.jobs.length})</h2><p>Refresh jobs to see the latest status and shared location.</p><button className="button secondary" onClick={() => run(load)}>Refresh jobs</button>{data.jobs.length === 0 && <p>No enquiries yet.</p>}{data.jobs.map(job => <JobCard key={`${job.id}-${job.revision}`} job={job} invoice={data.invoices.find(invoice => invoice.job_id === job.id)} settings={data.invoiceSettings} openInvoice={openInvoice} now={now} drivers={data.drivers} businesses={data.businesses} run={run} load={load} setNotice={setNotice} />)}</div>
-    <div className="block"><h2>Drivers ({data.drivers.length})</h2><div className="steps">{data.drivers.map(driver => <article key={driver.id}><h3>{driver.name}</h3><p>{driver.email}<br />{driver.phone}</p><p>{driver.has_truck ? 'Has a truck' : 'Available to drive another truck'}</p><p><strong>Preferred locations:</strong> {driver.locations}</p></article>)}</div></div>
+    <div className="block"><h2>Drivers ({data.drivers.length})</h2><div className="steps">{data.drivers.map(driver => <article key={driver.id}><h3>{driver.name}{driver.closed_at && ' (account closed)'}</h3><p>{driver.email}<br />{driver.phone}</p><p>{driver.has_truck ? 'Has a truck' : 'Available to drive another truck'}</p><p><strong>Preferred locations:</strong> {driver.locations}</p></article>)}</div></div>
   </section>
 }
 
@@ -541,7 +573,7 @@ function JobCard({ job, invoice, settings, openInvoice, now, drivers, businesses
       if (result.notification === 'failed') throw new Error('Job was saved, but the tracking email failed. Check the email service and resend the code.')
       setNotice(result.notification === 'sent' ? 'Job saved. The tracking email was accepted by the email provider; confirm the final price with the customer.' : 'Job updated. Contact the customer to confirm the final price.')
       }) }}>
-      <label>Driver (optional with provider)<select disabled={issued} value={driver} onChange={e => setDriver(e.target.value)}><option value="">Not assigned</option>{drivers.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+      <label>Driver (optional with provider)<select disabled={issued} value={driver} onChange={e => setDriver(e.target.value)}><option value="">Not assigned</option>{drivers.map(item => <option key={item.id} value={item.id} disabled={!!item.closed_at && item.id !== job.assigned_driver}>{item.name}{item.closed_at && ' (account closed)'}</option>)}</select></label>
       <label>Transport provider<select disabled={issued} value={provider} onChange={e => setProvider(e.target.value)}><option value="">Not assigned</option>{businesses.filter(item => item.role !== 'customer' || item.id === job.provider_id).map(item => <option key={item.id} value={item.id}>{item.name}{item.role === 'customer' ? ' (no longer a provider)' : ''}</option>)}</select></label>
       <label>Payee<select disabled={issued} value={payee} onChange={e => setPayee(e.target.value as '' | 'driver' | 'provider')}><option value="">Select payee…</option><option value="driver">Assigned driver</option><option value="provider">Assigned provider</option></select></label>
       <label>Agreed payee amount (£) <span className="hint">Starts from the benchmark where available; edit before agreeing.</span><input disabled={issued} type="number" min="0" max="1000000" step="0.01" value={agreed} onChange={e => setAgreed(e.target.value)} /></label>

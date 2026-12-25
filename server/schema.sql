@@ -4,6 +4,7 @@ CREATE TABLE IF NOT EXISTS users (
   phone text NOT NULL DEFAULT '', has_truck boolean NOT NULL DEFAULT false,
   locations text NOT NULL DEFAULT ''
 );
+ALTER TABLE users ADD COLUMN IF NOT EXISTS closed_at timestamptz;
 CREATE TABLE IF NOT EXISTS settings (
   key text PRIMARY KEY, value text NOT NULL
 );

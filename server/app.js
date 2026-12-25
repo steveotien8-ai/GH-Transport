@@ -61,6 +61,17 @@ export function createApp({ pool, sessionStore, sessionSecret, appUrl, sendEmail
   const query = (...args) => pool.query(...args)
   const benchmarksReady = async (dbQuery = query) => (await dbQuery("SELECT value FROM settings WHERE key='benchmark_labels_normalized'")).rows[0].value === 'true'
 
+  app.use('/api', async (req, _res, next) => {
+    if (req.session.user?.role === 'driver') {
+      const active = await query("SELECT id FROM users WHERE id=$1 AND role='driver' AND closed_at IS NULL", [req.session.user.id])
+      if (!active.rows.length) {
+        delete req.session.user
+        await save(req)
+      }
+    }
+    next()
+  })
+
   async function getPercentages(destination, travelDate, driver, jobFee = 0, dbQuery = query) {
     const settings = await dbQuery("SELECT value FROM settings WHERE key = 'default_fee'")
     const rules = await dbQuery('SELECT kind, target, start_date, end_date, percentage FROM fee_rules WHERE active = true')
@@ -93,7 +104,7 @@ export function createApp({ pool, sessionStore, sessionSecret, appUrl, sendEmail
   app.post('/api/login', authLimit, asyncRoute(async (req, res) => {
     const input = z.object({ email: emailSchema, password: z.string().max(200) }).parse(req.body)
     if (Buffer.byteLength(input.password, 'utf8') > 72) return res.status(401).json({ error: 'Incorrect email or password.' })
-    const result = await query('SELECT id, email, password_hash, role, name FROM users WHERE email = $1', [input.email])
+    const result = await query('SELECT id, email, password_hash, role, name FROM users WHERE email = $1 AND closed_at IS NULL', [input.email])
     const user = result.rows[0]
     if (!user || !(await bcrypt.compare(input.password, user.password_hash))) {
       return res.status(401).json({ error: 'Incorrect email or password.' })
@@ -127,6 +138,33 @@ export function createApp({ pool, sessionStore, sessionSecret, appUrl, sendEmail
     req.session.user = { id, email: input.email, role: 'driver', name: input.name }
     await save(req)
     res.status(201).json({ user: req.session.user })
+  }))
+  app.delete('/api/driver/account', requireRole('driver'), authLimit, asyncRoute(async (req, res) => {
+    const { password } = z.object({ password: z.string().min(1).max(200) }).parse(req.body)
+    if (Buffer.byteLength(password, 'utf8') > 72) return res.status(401).json({ error: 'Incorrect password.' })
+    const client = await pool.connect()
+    try {
+      await client.query('BEGIN')
+      const driver = (await client.query("SELECT password_hash FROM users WHERE id=$1 AND role='driver' AND closed_at IS NULL FOR UPDATE", [req.session.user.id])).rows[0]
+      if (!driver || !await bcrypt.compare(password, driver.password_hash)) throw new RequestError(401, 'Incorrect password.')
+      const pending = await client.query(`SELECT id FROM jobs WHERE assigned_driver=$1 AND
+        (status IN ('assigned','collected','in_transit','arrived') OR
+        (payee_type='driver' AND agreed_pay_pence IS NOT NULL AND payout_paid=false AND id IN (SELECT job_id FROM invoices))) LIMIT 1`, [req.session.user.id])
+      if (pending.rows.length) throw new RequestError(409, 'Contact GH Transport before closing an account with an active job or unpaid amount.')
+      await client.query("UPDATE users SET closed_at=$1,password_hash='' WHERE id=$2", [clock(), req.session.user.id])
+      await client.query('COMMIT')
+    } catch (error) {
+      await client.query('ROLLBACK')
+      throw error
+    } finally { client.release() }
+    try {
+      await new Promise((resolve, reject) => req.session.destroy(err => err ? reject(err) : resolve()))
+    } catch (error) {
+      console.error('Account closed but session destruction failed:', error)
+      return res.status(500).json({ error: 'Your account was closed, but sign-out failed. Close your browser and contact GH Transport if needed.' })
+    }
+    res.clearCookie('connect.sid')
+    res.json({ ok: true })
   }))
   app.get('/api/driver/jobs', requireRole('driver'), asyncRoute(async (req, res) => {
     const jobs = await query(`SELECT id, pickup, destination, travel_date, goods, status,
@@ -273,7 +311,7 @@ export function createApp({ pool, sessionStore, sessionSecret, appUrl, sendEmail
   }))
   app.get('/api/admin/data', requireRole('admin'), asyncRoute(async (_req, res) => {
     const [drivers, jobs, rules, settings, routes, manualRoutes, businesses, invoices, invoiceSettings, ready] = await Promise.all([
-      query("SELECT id,name,email,phone,has_truck,locations FROM users WHERE role = 'driver' ORDER BY name"),
+      query("SELECT id,name,email,phone,has_truck,locations,closed_at FROM users WHERE role = 'driver' ORDER BY name"),
       query(`SELECT id,customer_email,customer_name,phone,pickup,origin_area,destination,travel_date,goods,
         base_pence,initial_estimate_pence,assigned_driver,job_fee,quoted_pence,status,created_at,
         duration_minutes,revision,trip_started_at,departure_source,tracking_email_status,gps_lat,gps_lon,gps_accuracy,gps_updated_at,
@@ -379,7 +417,7 @@ export function createApp({ pool, sessionStore, sessionSecret, appUrl, sendEmail
       }
     } else if (!input.target?.trim()) return res.status(400).json({ error: 'Select a route or driver.' })
     if (input.kind === 'driver') {
-      const driver = await query("SELECT id FROM users WHERE id = $1 AND role = 'driver'", [input.target])
+      const driver = await query("SELECT id FROM users WHERE id = $1 AND role = 'driver' AND closed_at IS NULL", [input.target])
       if (!driver.rows.length) return res.status(400).json({ error: 'Driver not found.' })
     }
     if (input.kind === 'route') {
@@ -441,7 +479,12 @@ export function createApp({ pool, sessionStore, sessionSecret, appUrl, sendEmail
       const billingAddress = input.billingAddress === undefined ? job.billing_address : input.billingAddress || null
       const needsPayee = activeStatuses.includes(input.status) || input.status === 'completed'
       if (needsPayee && !input.driver && !provider) throw new RequestError(400, 'Select a driver or provider for an assigned or completed job.')
-      if (input.driver && !(await dbQuery("SELECT id FROM users WHERE id=$1 AND role='driver'", [input.driver])).rows.length) throw new RequestError(400, 'Driver not found.')
+      if (input.driver) {
+        const driver = (await dbQuery("SELECT id,closed_at FROM users WHERE id=$1 AND role='driver' FOR UPDATE", [input.driver])).rows[0]
+        if (!driver || (driver.closed_at && (input.driver !== job.assigned_driver || activeStatuses.includes(input.status)))) {
+          throw new RequestError(400, 'Select an active driver.')
+        }
+      }
       if (provider && provider !== job.provider_id && !(await dbQuery("SELECT id FROM businesses WHERE id=$1 AND role IN ('provider','both')", [provider])).rows.length) throw new RequestError(400, 'Provider not found.')
       if (needsPayee && (!payee || (payee === 'driver' && !input.driver) || (payee === 'provider' && !provider))) throw new RequestError(400, 'Select the assigned driver or provider as payee.')
       const updatedReference = job.base_pence === null ? await estimate(job.origin_area, job.destination, job.travel_date, dbQuery) : null

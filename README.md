@@ -44,6 +44,16 @@ After the administrator marks a load collected, two sufficiently accurate GPS re
 
 Tracking codes contain 128 bits of randomness, are stored as hashes, expire after 30 days and should be kept private. The tracking session lasts up to two hours. Resending a code invalidates the previous one; if an email fails, the admin dashboard reports it and allows a retry. The dashboard reports when the email provider accepted a message, not confirmed delivery. The code is sent through the configured Resend account. Anyone with a valid code can view the job and shared coordinates, so do not forward it. GPS coordinates cannot be independently verified by the app.
 
+## Privacy and account closure
+
+The site displays an essential-storage notice and links to the privacy and terms pages. It currently uses a session cookie and local storage to remember the notice; it has no optional analytics or advertising cookies. Update the notice and obtain appropriate consent before adding non-essential storage or tracking.
+
+Drivers can close their account with their password. Closure is blocked while they have active jobs or unpaid driver payouts; they must contact the administrator to resolve these. Closure prevents future sign-in and invalidates driver sessions on their next request, but retains account and job information for review and any applicable record-keeping obligations. Closed drivers cannot be assigned to new jobs; existing completed or cancelled job associations remain. Re-registering with the same email requires administrator assistance. Customer email verification does not create an account.
+
+The privacy notice states a one-year target after the last interaction for non-financial personal information, subject to exceptions. **There is no automatic retention tracking or deletion.** The operator must establish and operate a manual retention and erasure process, including backups and processors, and retain accounting and tax records for the legally required period. Verify that the published privacy contact can receive email.
+
+The terms describe GH Transport's intended agency model, but the application currently issues invoices in GH Transport's name and does not establish a carrier contract or collect acceptance of particular terms. Obtain legal and accounting advice, verify the company details and contact address, and align contracts, invoices and actual operations before relying on the terms or accepting commercial traffic.
+
 ## Local development
 
 Requirements: Node.js 22 or later, pnpm, PostgreSQL and a Resend account with a verified sending domain.

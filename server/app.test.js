@@ -61,6 +61,38 @@ test('tracking schema migration preserves existing jobs', async () => {
   assert.equal(job.tracking_hash, null)
 })
 
+test('driver account closure revokes sessions and protects active jobs and unpaid payouts', async () => {
+  const db = newDb()
+  db.public.none(await readFile(new URL('./schema.sql', import.meta.url), 'utf8'))
+  const { Pool } = db.adapters.createPg()
+  const pool = new Pool()
+  const password = 'a long test password'
+  await pool.query("INSERT INTO users (id,email,password_hash,role,name) VALUES ('admin','admin@example.test',$1,'admin','Admin')", [await bcrypt.hash(password, 4)])
+  const app = createApp({ pool, sessionStore: new session.MemoryStore(), sessionSecret: 'test-secret-with-at-least-thirty-two-characters', appUrl: 'http://localhost:5173', sendEmail: async () => {}, sendTrackingEmail: async () => {} })
+  const driver = request.agent(app), otherSession = request.agent(app), admin = request.agent(app)
+  await driver.post('/api/drivers/register').send({ name: 'Driver', email: 'driver@example.test', password, phone: '123', hasTruck: false, locations: 'London' }).expect(201)
+  await otherSession.post('/api/login').send({ email: 'driver@example.test', password }).expect(200)
+  await admin.post('/api/login').send({ email: 'admin@example.test', password }).expect(200)
+  const id = (await admin.get('/api/admin/data').expect(200)).body.drivers[0].id
+  await admin.delete('/api/driver/account').send({ password }).expect(403)
+  await driver.delete('/api/driver/account').send({ password: 'wrong' }).expect(401)
+  await pool.query(`INSERT INTO jobs (id,customer_email,customer_name,phone,pickup,origin_area,destination,travel_date,goods,assigned_driver,status,payee_type,agreed_pay_pence)
+    VALUES ('job','customer@example.test','Customer','1','Pickup','London','Edinburgh','2027-01-01','Goods',$1,'assigned','driver',10000)`, [id])
+  await pool.query("INSERT INTO invoices (id,job_id) VALUES ('invoice','job')")
+  await driver.delete('/api/driver/account').send({ password }).expect(409)
+  await pool.query("UPDATE jobs SET status='completed' WHERE id='job'")
+  await driver.delete('/api/driver/account').send({ password }).expect(409)
+  await pool.query("UPDATE jobs SET payout_paid=true WHERE id='job'")
+  await driver.delete('/api/driver/account').send({ password }).expect(200)
+  assert.equal((await otherSession.get('/api/session').expect(200)).body.user, null)
+  await otherSession.get('/api/driver/profile').expect(403)
+  await driver.post('/api/login').send({ email: 'driver@example.test', password }).expect(401)
+  assert.ok((await admin.get('/api/admin/data').expect(200)).body.drivers[0].closed_at)
+  await admin.put('/api/admin/jobs/job').send({ driver: id, jobFee: 0, status: 'assigned', revision: 0 }).expect(400)
+  assert.equal((await pool.query("SELECT assigned_driver FROM jobs WHERE id='job'")).rows[0].assigned_driver, id)
+  await pool.end()
+})
+
 test('verification, estimates, fees and role restrictions work together', async () => {
   const db = newDb()
   db.public.none(await readFile(new URL('./schema.sql', import.meta.url), 'utf8'))
