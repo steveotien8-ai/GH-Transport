@@ -58,7 +58,7 @@ const statusName = (status: string) => statusNames[status] || status
 
 function App() {
   const [session, setSession] = useState<Session>({ user: null, customerEmail: null })
-  const [page, setPage] = useState(() => ({ '/verify': 'verify', '/privacy': 'privacy', '/terms': 'terms' }[location.pathname] || 'home'))
+  const [page, setPage] = useState(() => ({ '/verify': 'verify', '/privacy': 'privacy', '/terms': 'terms', '/contact': 'contact', '/about': 'about' }[location.pathname] || 'home'))
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [verifyToken] = useState(() => location.hash.slice(1))
@@ -77,13 +77,13 @@ function App() {
     api<Session>('/session').then(setSession).catch(err => setError(message(err)))
   }, [])
   useEffect(() => {
-    const onPopState = () => setPage(({ '/privacy': 'privacy', '/terms': 'terms', '/verify': 'verify' }[location.pathname] || 'home'))
+    const onPopState = () => setPage(({ '/privacy': 'privacy', '/terms': 'terms', '/verify': 'verify', '/contact': 'contact', '/about': 'about' }[location.pathname] || 'home'))
     window.addEventListener('popstate', onPopState)
     return () => window.removeEventListener('popstate', onPopState)
   }, [])
   const navigate = (next: string) => {
     setError(''); setNotice(''); setPage(next); setMenuOpen(false)
-    if (next === 'privacy' || next === 'terms') history.pushState(null, '', `/${next}`)
+    if (next === 'privacy' || next === 'terms' || next === 'contact' || next === 'about') history.pushState(null, '', `/${next}`)
     else history.replaceState(null, '', '/')
     window.scrollTo(0, 0)
   }
@@ -112,7 +112,8 @@ function App() {
             <button onClick={() => navigate('enquiry')}>For customers</button>
             <button onClick={() => navigate('drivers')}>For drivers</button>
             <button onClick={() => navigate('tracking')}>Track a job</button>
-            <button onClick={() => { setMenuOpen(false); document.getElementById('contact')?.scrollIntoView() }}>Contact us</button>
+            <button onClick={() => navigate('about')}>About us</button>
+            <button onClick={() => navigate('contact')}>Contact us</button>
             {session.user ? <><button onClick={() => navigate(session.user?.role === 'admin' ? 'admin' : 'driver')}>Dashboard</button><button onClick={logout}>Sign out</button></> :
               <button onClick={() => navigate('login')}>Sign in</button>}
             <button className="nav-cta" onClick={() => navigate('enquiry')}>Request transport <span aria-hidden="true">↗</span></button>
@@ -125,6 +126,8 @@ function App() {
         {page === 'home' && <Home navigate={navigate} />}
         {page === 'privacy' && <PrivacyPolicy />}
         {page === 'terms' && <Terms />}
+        {page === 'contact' && <Contact navigate={navigate} />}
+        {page === 'about' && <About navigate={navigate} />}
         {page === 'enquiry' && <Enquiry session={session} run={run} setNotice={setNotice} />}
         {page === 'tracking' && <Tracking />}
         {page === 'verify' && <section className="shell narrow section"><p className="eyebrow">One more step</p><h1>Verify your email</h1><p>Confirm your email address to send a transport enquiry. Verification links expire after 30 minutes.</p>
@@ -140,13 +143,91 @@ function App() {
         {page === 'admin' && session.user?.role === 'admin' && <Admin run={run} setNotice={setNotice} openInvoice={value => { setInvoiceView(value); navigate('invoice') }} />}
         {page === 'invoice' && session.user?.role === 'admin' && invoiceView && <InvoicePage value={invoiceView} back={() => navigate('admin')} />}
       </main>
-      <footer><div className="shell footer"><div><strong>GH Transport<span className="brand-dot">.</span></strong><p>Better connections for the road ahead.</p><p>Connecting people and transport across the UK.</p></div><div className="footer-links"><button onClick={() => navigate('enquiry')}>Request transport</button><button onClick={() => navigate('drivers')}>For drivers</button><button onClick={() => navigate('tracking')}>Track a job</button><a href="/privacy" onClick={e => { e.preventDefault(); navigate('privacy') }}>Privacy and cookies</a><a href="/terms" onClick={e => { e.preventDefault(); navigate('terms') }}>Terms</a></div><div id="contact" className="footer-contact"><strong>Contact us</strong><a href="mailto:info@ghtransport.net">info@ghtransport.net</a><a href="tel:+447491977810">+44 7491 977810</a></div></div></footer>
+      <footer><div className="shell footer"><div><strong>GH Transport<span className="brand-dot">.</span></strong><p>Better connections for the road ahead.</p><p>Connecting people and transport across the UK.</p></div><div className="footer-links"><button onClick={() => navigate('enquiry')}>Request transport</button><button onClick={() => navigate('drivers')}>For drivers</button><button onClick={() => navigate('tracking')}>Track a job</button><a href="/about" onClick={e => { e.preventDefault(); navigate('about') }}>About us</a><a href="/contact" onClick={e => { e.preventDefault(); navigate('contact') }}>Contact us</a><a href="/privacy" onClick={e => { e.preventDefault(); navigate('privacy') }}>Privacy and cookies</a><a href="/terms" onClick={e => { e.preventDefault(); navigate('terms') }}>Terms</a></div><div className="footer-contact"><strong>Contact us</strong><a href="mailto:info@ghtransport.net">info@ghtransport.net</a><a href="tel:+447491977810">+44 7491 977810</a></div></div></footer>
       {cookieNotice !== 'acknowledged' && <aside className="cookie-notice" aria-label="Cookie notice">
         <div><strong>Cookies and your privacy</strong><p>We use only essential storage for secure sessions and to remember this notice. We do not use optional analytics or advertising cookies. <a href="/privacy" onClick={e => { e.preventDefault(); navigate('privacy') }}>Privacy and cookie details</a></p>{cookieNotice === 'unavailable' && <p role="status">Your browser could not save this choice, so this notice may reappear.</p>}</div>
         <button className="button" onClick={acknowledgeCookies}>OK</button>
       </aside>}
     </>
   )
+}
+
+function About({ navigate }: { navigate: (page: string) => void }) {
+  return <>
+    <section className="about-hero">
+      <div className="shell about-hero-content">
+        <p className="eyebrow light">ABOUT GH TRANSPORT</p>
+        <h1>Better connections.<br /><span>Every journey.</span></h1>
+        <p>Bringing customers and independent transport providers together, with people and communication at the heart of every job.</p>
+        <button className="button accent" onClick={() => navigate('contact')}>Get in touch <span aria-hidden="true">↗</span></button>
+      </div>
+    </section>
+    <section className="shell about-purpose">
+      <p className="eyebrow">OUR PURPOSE</p>
+      <div>
+        <h2>Making transport feel more connected.</h2>
+        <p>Moving goods starts with finding the right people. GH Transport helps businesses and individuals connect with drivers and transport providers, and keeps the conversation going throughout the journey.</p>
+      </div>
+    </section>
+    <section className="about-approach">
+      <div className="shell">
+        <div className="about-section-heading"><p className="eyebrow">WHAT MATTERS TO US</p><h2>A more personal approach to transport.</h2></div>
+        <div className="about-values">
+          <article><span>01</span><h3>People first</h3><p>Every enquiry is a conversation. We take time to understand the details before connecting customers with transport providers.</p></article>
+          <article><span>02</span><h3>Open opportunities</h3><p>Drivers can join with or without a truck and share the destinations where they want to work.</p></article>
+          <article><span>03</span><h3>Clearer journeys</h3><p>Job updates and optional location sharing help customers follow the information available as a delivery progresses.</p></article>
+        </div>
+      </div>
+    </section>
+    <section className="about-community">
+      <div className="about-community-image" role="img" aria-label="Freight trucks travelling along a road" />
+      <div className="about-community-copy">
+        <p className="eyebrow">BETTER TOGETHER</p>
+        <h2>Where people and transport meet.</h2>
+        <p>From a single delivery to a new driving opportunity, GH Transport brings the details together. We work as an intermediary, connecting customers with independent drivers and transport providers.</p>
+        <div className="actions"><button className="button" onClick={() => navigate('enquiry')}>Request transport <span aria-hidden="true">↗</span></button><button className="button secondary" onClick={() => navigate('drivers')}>Drive with us <span aria-hidden="true">↗</span></button></div>
+      </div>
+    </section>
+  </>
+}
+
+function Contact({ navigate }: { navigate: (page: string) => void }) {
+  return <>
+    <section className="contact-intro">
+      <div className="shell">
+        <p className="eyebrow">CONTACT GH TRANSPORT</p>
+        <h1>Let’s get your<br className="desktop-break" /> journey started.</h1>
+        <p>Whether you need transport, want to drive with us or have a question, we’re here to help you find the right next step.</p>
+      </div>
+    </section>
+    <section className="shell contact-options" aria-label="Ways to get in touch">
+      <article className="contact-card">
+        <span className="contact-number">01 / TRANSPORT</span>
+        <h2>Need a delivery?</h2>
+        <p>Tell us what you need moved and where it’s going. We’ll review your enquiry and get in touch.</p>
+        <button className="inline-link" onClick={() => navigate('enquiry')}>Request transport <span aria-hidden="true">→</span></button>
+      </article>
+      <article className="contact-card">
+        <span className="contact-number">02 / DRIVERS</span>
+        <h2>Drive with us</h2>
+        <p>Join our network with or without a truck and tell us where you’d like to work.</p>
+        <button className="inline-link" onClick={() => navigate('drivers')}>Join as a driver <span aria-hidden="true">→</span></button>
+      </article>
+      <article className="contact-card">
+        <span className="contact-number">03 / GET IN TOUCH</span>
+        <h2>Talk to our team</h2>
+        <p>For general enquiries or questions about a job, contact us by email or phone.</p>
+        <div className="contact-methods">
+          <a href="mailto:info@ghtransport.net">info@ghtransport.net <span aria-hidden="true">↗</span></a>
+          <a href="tel:+447491977810">+44 7491 977810 <span aria-hidden="true">↗</span></a>
+        </div>
+      </article>
+    </section>
+    <section className="shell contact-address">
+      <div><p className="eyebrow">OUR ADDRESS</p><h2>Based in Grangemouth.</h2></div>
+      <address>GH Transport LTD<br />Grangemouth Enterprise Centre<br />Falkirk Road<br />Grangemouth FK3 8XS</address>
+    </section>
+  </>
 }
 
 function Home({ navigate }: { navigate: (page: string) => void }) {
