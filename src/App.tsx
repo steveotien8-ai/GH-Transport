@@ -239,6 +239,7 @@ function Home({ navigate }: { navigate: (page: string) => void }) {
     </div>
   </section>
     <div className="service-strip"><div className="shell service-strip-inner"><span>THE GH TRANSPORT APPROACH</span><p><b>01</b> Personal service</p><p><b>02</b> Flexible opportunities</p><p><b>03</b> Clearer updates</p></div></div>
+    <PrototypeCounters />
     <section className="shell section home-intro">
       <div className="section-heading"><div><p className="eyebrow">MADE FOR THE ROAD AHEAD</p><h2>Moving goods is about<br className="desktop-break" /> more than the journey.</h2></div><p>Whether you’re arranging a delivery or looking for your next driving opportunity, we’re here to make the connection simpler.</p></div>
       <div className="home-cards">
@@ -253,6 +254,27 @@ function Home({ navigate }: { navigate: (page: string) => void }) {
     </section>
     <section className="driver-section"><div className="shell driver-banner"><div><p className="eyebrow light">FOR DRIVERS</p><h2>Let’s go further,<br />together.</h2><p>With your own truck or without one, there’s a place for you in the conversation. Tell us where you want to drive.</p></div><button className="button accent" onClick={() => navigate('drivers')}>Join our driver network <span aria-hidden="true">↗</span></button></div></section>
   </>
+}
+
+function PrototypeCounters() {
+  const [drivers, setDrivers] = useState(1320)
+  const [jobs, setJobs] = useState(43567)
+  useEffect(() => {
+    const driversTimer = window.setInterval(() => setDrivers(value => value + 1), 5000)
+    const jobsTimer = window.setInterval(() => setJobs(value => value + 1), 30000)
+    return () => { window.clearInterval(driversTimer); window.clearInterval(jobsTimer) }
+  }, [])
+  return <section className="prototype-stats" aria-labelledby="prototype-stats-heading">
+    <div className="shell prototype-stats-inner">
+      <div className="prototype-stats-copy">
+        <p className="eyebrow">SIMULATED ACTIVITY</p>
+        <h2 id="prototype-stats-heading">Activity at a glance.</h2>
+        <p>These are simulated figures, not actual sign-ups or completed jobs.</p>
+      </div>
+      <div className="prototype-stat"><span>Drivers signed up</span><strong>{drivers.toLocaleString('en-GB')}</strong></div>
+      <div className="prototype-stat"><span>Jobs completed</span><strong>{jobs.toLocaleString('en-GB')}</strong></div>
+    </div>
+  </section>
 }
 
 function LocationFields({ routes, selected, setSelected, extra, setExtra }: {
